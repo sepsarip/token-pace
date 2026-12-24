@@ -1,0 +1,1909 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TokenPace | LLM Streaming Speed Visualizer</title>
+  <style>
+    :root {
+      --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: 'SFMono-Regular', ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', 'Liberation Mono', Menlo, Consolas, monospace;
+
+      --bg: #F5F4F0;
+      --panel: #ECEAE3;
+      --deck: #FFFFFF;
+      --control-bg: #FFFFFF;
+      --border: #D2CFC5;
+      --border-strong: #949084;
+      --ink: #181816;
+      --ink-muted: #4D4B44;
+
+      --accent: #B83A08;
+      --accent-hover: #962E06;
+      --accent-ink: #FFFFFF;
+      --accent-soft: #FBE9E1;
+
+      --tok-a: #E8F0FE;
+      --tok-b: #FCE8E0;
+      --tok-border: #C7C3B6;
+
+      --error-bg: #FEF2F2;
+      --error-border: #DC2626;
+      --error-ink: #991B1B;
+
+      --status-idle: #5C5950;
+      --status-active: #B83A08;
+      --status-done: #166534;
+
+      --radius-sm: 2px;
+      --radius-md: 4px;
+      --radius-lg: 6px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #111317;
+      --panel: #181B20;
+      --deck: #0D0F12;
+      --control-bg: #12151A;
+      --border: #2B303A;
+      --border-strong: #4B5565;
+      --ink: #EDEFF2;
+      --ink-muted: #A6AFBC;
+
+      --accent: #FB923C;
+      --accent-hover: #FDBA74;
+      --accent-ink: #111317;
+      --accent-soft: #2B1F16;
+
+      --tok-a: #1C2736;
+      --tok-b: #2E2119;
+      --tok-border: #39414E;
+
+      --error-bg: #2A1417;
+      --error-border: #F87171;
+      --error-ink: #FCA5A5;
+
+      --status-idle: #A6AFBC;
+      --status-active: #FB923C;
+      --status-done: #4ADE80;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .shell {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 0 20px 32px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Top Instrument Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 0;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand-name {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+
+    .brand-sub {
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .status-readout {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      min-height: 36px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--panel);
+      color: var(--ink);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--status-idle);
+      flex-shrink: 0;
+    }
+
+    .status-readout[data-state="streaming"] .status-dot,
+    .status-readout[data-state="prefill"] .status-dot {
+      background-color: var(--status-active);
+    }
+
+    .status-readout[data-state="complete"] .status-dot {
+      background-color: var(--status-done);
+    }
+
+    .status-readout[data-state="error"] .status-dot {
+      background-color: var(--error-border);
+    }
+
+    /* Buttons */
+    button {
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background: var(--control-bg);
+      color: var(--ink);
+      min-height: 44px;
+      padding: 8px 14px;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--ink);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    /* Main Asymmetric Bench Grid */
+    .bench {
+      display: grid;
+      grid-template-columns: 350px minmax(0, 1fr);
+      gap: 24px;
+      padding-top: 24px;
+      flex: 1;
+      align-items: start;
+    }
+
+    /* Left Control Console */
+    .console {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .control-block {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .control-block + .control-block {
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    .label-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .unit-hint {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    /* Primary Numeric Speed Display */
+    .speed-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .big-readout {
+      font-family: var(--font-mono);
+      font-size: 32px;
+      font-weight: 600;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+
+    .big-readout-unit {
+      font-size: 14px;
+      font-weight: 400;
+      color: var(--ink-muted);
+      margin-left: 4px;
+    }
+
+    .num-input {
+      width: 96px;
+      min-height: 44px;
+      padding: 6px 10px;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      background: var(--control-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      text-align: right;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      height: 28px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      margin: 0;
+    }
+
+    /* Calibration Ruler Ticks */
+    .ruler-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      border-top: 1px solid var(--border-strong);
+      padding-top: 4px;
+    }
+
+    /* Speed Presets */
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .preset-btn {
+      min-height: 44px;
+      padding: 6px 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.1;
+    }
+
+    .preset-btn small {
+      font-family: var(--font-sans);
+      font-size: 10px;
+      font-weight: 400;
+      color: var(--ink-muted);
+    }
+
+    .preset-btn[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    /* Two-column compact numeric params */
+    .param-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .param-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .param-field input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 10px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--ink);
+      background: var(--control-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+    }
+
+    select {
+      font-family: var(--font-sans);
+      font-size: 14px;
+    }
+
+    textarea {
+      font-family: var(--font-sans);
+      min-height: 88px;
+      resize: vertical;
+      line-height: 1.45;
+    }
+
+    /* Checkbox rows with 44px touch height */
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 44px;
+      cursor: pointer;
+    }
+
+    .check-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .channel-b-box {
+      padding: 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* Right Output Readout Deck */
+    .deck-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    /* Transport & Telemetry Header */
+    .transport-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .transport-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .shortcut-hint {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    /* Pace Reference Gauge */
+    .gauge-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .gauge-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+
+    .gauge-verdict {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .gauge-track {
+      position: relative;
+      height: 10px;
+      background: var(--deck);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+    }
+
+    .gauge-reading-zone {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 20%;
+      width: 9%;
+      background: var(--border);
+      opacity: 0.85;
+    }
+
+    .gauge-marker {
+      position: absolute;
+      top: -5px;
+      width: 4px;
+      height: 18px;
+      background: var(--accent);
+      border-radius: 1px;
+      transform: translateX(-50%);
+      transition: left 120ms ease;
+    }
+
+    .gauge-marker-b {
+      position: absolute;
+      top: -5px;
+      width: 4px;
+      height: 18px;
+      background: var(--ink);
+      border-radius: 1px;
+      transform: translateX(-50%);
+      transition: left 120ms ease;
+    }
+
+    .gauge-scale {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    /* Error Banner */
+    .error-banner {
+      background: var(--error-bg);
+      border: 1px solid var(--error-border);
+      color: var(--error-ink);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 14px;
+    }
+
+    /* Stream Viewports */
+    .stream-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    .stream-grid.compare-active {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .channel-pane {
+      background: var(--deck);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .channel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      flex-wrap: wrap;
+    }
+
+    .channel-title {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .telemetry-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .metric-cell {
+      padding: 10px 12px;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .metric-cell:last-child {
+      border-right: none;
+    }
+
+    .metric-label {
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    .metric-value {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .progress-rail {
+      height: 3px;
+      background: var(--border);
+      width: 100%;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 80ms linear;
+    }
+
+    .stream-viewport {
+      padding: 20px;
+      min-height: 340px;
+      max-height: 520px;
+      overflow-y: auto;
+      font-size: 16px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .stream-viewport.is-code {
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      line-height: 1.6;
+    }
+
+    .empty-state {
+      color: var(--ink-muted);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.6;
+      padding: 28px 12px;
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      text-align: center;
+    }
+
+    .prefill-state {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 20px 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--panel);
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+
+    .prefill-bar {
+      height: 6px;
+      background: var(--deck);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+
+    .prefill-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+    }
+
+    /* Token Boundary Highlight Mode */
+    .stream-output .tok {
+      border-radius: var(--radius-sm);
+    }
+
+    .show-tokens .stream-output .tok {
+      padding: 1px 0;
+      box-shadow: inset 0 0 0 1px var(--tok-border);
+    }
+
+    .show-tokens .stream-output .tok-a {
+      background: var(--tok-a);
+    }
+
+    .show-tokens .stream-output .tok-b {
+      background: var(--tok-b);
+    }
+
+    .cursor {
+      display: inline-block;
+      width: 8px;
+      height: 1.1em;
+      background: var(--accent);
+      vertical-align: text-bottom;
+      margin-left: 1px;
+    }
+
+    .delta-bar {
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--panel);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--ink);
+    }
+
+    /* Footer note */
+    .footnote {
+      margin-top: 28px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 960px) {
+      .bench {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .stream-grid.compare-active {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    @media (max-width: 560px) {
+      .shell {
+        padding: 0 14px 24px;
+      }
+
+      .telemetry-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .metric-cell:nth-child(2) {
+        border-right: none;
+      }
+
+      .metric-cell:nth-child(1),
+      .metric-cell:nth-child(2) {
+        border-bottom: 1px solid var(--border);
+      }
+
+      .preset-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <h1 class="brand-name">TokenPace</h1>
+        <span class="brand-sub">Model-agnostic LLM streaming speed visualizer</span>
+      </div>
+      <div class="topbar-right">
+        <div class="status-readout" id="globalStatus" data-state="idle" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="globalStatusText">IDLE</span>
+        </div>
+        <button type="button" id="themeToggle" aria-label="Switch color theme">Dark Mode</button>
+      </div>
+    </header>
+
+    <main class="bench">
+      <!-- Left Control Console -->
+      <section class="console" aria-label="Simulation controls">
+        <div class="control-block">
+          <div class="speed-header">
+            <div>
+              <label for="speedNumberA">Channel A Speed</label>
+              <div class="big-readout" aria-live="off">
+                <span id="speedReadoutA">35</span><span class="big-readout-unit">tok/s</span>
+              </div>
+            </div>
+            <input type="number" id="speedNumberA" class="num-input" min="1" max="1000" step="1" value="35" aria-label="Channel A speed in tokens per second">
+          </div>
+
+          <input type="range" id="speedSliderA" min="0" max="1000" step="1" value="514" aria-label="Channel A speed logarithmic slider">
+          <div class="ruler-ticks" aria-hidden="true">
+            <span>1</span>
+            <span>5</span>
+            <span>15</span>
+            <span>45</span>
+            <span>150</span>
+            <span>500+</span>
+          </div>
+
+          <div class="preset-grid" role="group" aria-label="Speed presets">
+            <button type="button" class="preset-btn" data-speed="5" aria-pressed="false">5<small>Slow</small></button>
+            <button type="button" class="preset-btn" data-speed="15" aria-pressed="false">15<small>Read</small></button>
+            <button type="button" class="preset-btn" data-speed="45" aria-pressed="false">45<small>Brisk</small></button>
+            <button type="button" class="preset-btn" data-speed="120" aria-pressed="false">120<small>Fast</small></button>
+            <button type="button" class="preset-btn" data-speed="300" aria-pressed="false">300<small>Burst</small></button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <div class="param-pair">
+            <div class="param-field">
+              <label for="ttftInputA">TTFT (ms)</label>
+              <input type="number" id="ttftInputA" min="0" max="15000" step="50" value="400">
+            </div>
+            <div class="param-field">
+              <label for="jitterInput">Jitter (%)</label>
+              <input type="number" id="jitterInput" min="0" max="60" step="5" value="15">
+            </div>
+          </div>
+          <span class="unit-hint">TTFT simulates prefill wait before token 1. Jitter adds timing variance.</span>
+        </div>
+
+        <div class="control-block">
+          <div class="label-row">
+            <label for="sampleSelect">Output Sample</label>
+            <span class="unit-hint" id="sampleTokenInfo">0 tokens</span>
+          </div>
+          <select id="sampleSelect">
+            <option value="prose">Technical Explanation (Prose)</option>
+            <option value="code">JavaScript Stream Utility (Code)</option>
+            <option value="json">Structured API Payload (JSON)</option>
+            <option value="custom">Custom Text</option>
+          </select>
+          <div id="customTextWrap" class="hidden">
+            <label for="customText" style="display:block;margin-bottom:6px;">Paste or type custom text</label>
+            <textarea id="customText" placeholder="Enter text to tokenize and stream..."></textarea>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <label class="check-row" for="showTokensToggle">
+            <span>Highlight token boundaries</span>
+            <input type="checkbox" id="showTokensToggle">
+          </label>
+          <label class="check-row" for="compareToggle">
+            <span>Compare side-by-side (A vs B)</span>
+            <input type="checkbox" id="compareToggle">
+          </label>
+
+          <div id="channelBControls" class="channel-b-box hidden">
+            <div class="label-row">
+              <label for="speedNumberB">Channel B Speed (tok/s)</label>
+              <span class="unit-hint" id="speedRatioLabel">2.86x Channel A</span>
+            </div>
+            <div class="param-pair">
+              <div class="param-field">
+                <label for="speedNumberB">Speed B</label>
+                <input type="number" id="speedNumberB" min="1" max="1000" step="1" value="100">
+              </div>
+              <div class="param-field">
+                <label for="ttftInputB">TTFT B (ms)</label>
+                <input type="number" id="ttftInputB" min="0" max="15000" step="50" value="200">
+              </div>
+            </div>
+            <input type="range" id="speedSliderB" min="0" max="1000" step="1" value="667" aria-label="Channel B speed logarithmic slider">
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Output Readout Deck -->
+      <section class="deck-wrap" aria-label="Streaming output deck">
+        <div class="transport-bar">
+          <div class="transport-actions">
+            <button type="button" id="startBtn" class="btn-primary">Start Stream</button>
+            <button type="button" id="pauseBtn" disabled>Pause</button>
+            <button type="button" id="resetBtn">Reset</button>
+            <button type="button" id="copyLinkBtn">Copy Config URL</button>
+          </div>
+          <span class="shortcut-hint">Shortcuts: Space (Start/Pause), R (Reset)</span>
+        </div>
+
+        <div class="gauge-panel" aria-label="Reading pace reference">
+          <div class="gauge-header">
+            <span>Pace vs. typical silent reading (~5 tok/s, ~225 words/min)</span>
+            <span class="gauge-verdict" id="paceVerdict">7.0x average reading pace</span>
+          </div>
+          <div class="gauge-track" aria-hidden="true">
+            <div class="gauge-reading-zone" title="Typical silent reading band (4 to 7 tok/s)"></div>
+            <div class="gauge-marker" id="gaugeMarkerA" style="left: 51.4%;"></div>
+            <div class="gauge-marker-b hidden" id="gaugeMarkerB" style="left: 66.7%;"></div>
+          </div>
+          <div class="gauge-scale" aria-hidden="true">
+            <span>1 tok/s</span>
+            <span>Reading (4-7)</span>
+            <span>30</span>
+            <span>100</span>
+            <span>1000 tok/s</span>
+          </div>
+        </div>
+
+        <div id="errorBanner" class="error-banner hidden" role="alert">
+          <span id="errorText"></span>
+          <button type="button" id="recoverBtn">Restore Valid Defaults</button>
+        </div>
+
+        <div id="deltaBar" class="delta-bar hidden" aria-live="polite"></div>
+
+        <div id="streamGrid" class="stream-grid">
+          <!-- Channel A -->
+          <article class="channel-pane" id="paneA" aria-label="Channel A output">
+            <div class="channel-head">
+              <span class="channel-title" id="titleA">CHANNEL A | 35 tok/s | TTFT 400 ms</span>
+              <span class="unit-hint" id="stateLabelA">IDLE</span>
+            </div>
+            <div class="telemetry-strip">
+              <div class="metric-cell">
+                <span class="metric-label">Live Rate</span>
+                <span class="metric-value" id="rateA">0.0 tok/s</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">Tokens</span>
+                <span class="metric-value" id="countA">0 / 0</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">Elapsed</span>
+                <span class="metric-value" id="timeA">0.00 s</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">Est. Pace</span>
+                <span class="metric-value" id="wpmA">0 wpm</span>
+              </div>
+            </div>
+            <div class="progress-rail" aria-hidden="true">
+              <div class="progress-fill" id="progressA"></div>
+            </div>
+            <div class="stream-viewport" id="viewportA" tabindex="0" aria-label="Channel A streamed text"></div>
+          </article>
+
+          <!-- Channel B -->
+          <article class="channel-pane hidden" id="paneB" aria-label="Channel B output">
+            <div class="channel-head">
+              <span class="channel-title" id="titleB">CHANNEL B | 100 tok/s | TTFT 200 ms</span>
+              <span class="unit-hint" id="stateLabelB">IDLE</span>
+            </div>
+            <div class="telemetry-strip">
+              <div class="metric-cell">
+                <span class="metric-label">Live Rate</span>
+                <span class="metric-value" id="rateB">0.0 tok/s</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">Tokens</span>
+                <span class="metric-value" id="countB">0 / 0</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">Elapsed</span>
+                <span class="metric-value" id="timeB">0.00 s</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">Est. Pace</span>
+                <span class="metric-value" id="wpmB">0 wpm</span>
+              </div>
+            </div>
+            <div class="progress-rail" aria-hidden="true">
+              <div class="progress-fill" id="progressB"></div>
+            </div>
+            <div class="stream-viewport" id="viewportB" tabindex="0" aria-label="Channel B streamed text"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footnote">
+      <span>Zero external dependencies. Subword approximation (~4 characters per token), independent of any specific model vocabulary.</span>
+      <span>Client-side timing via requestAnimationFrame and performance.now().</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const SAMPLES = {
+        prose:
+          "Throughput in large language models is usually reported in output tokens per second (tok/s). " +
+          "A single English token averages roughly four characters, or about three quarters of a word.\n\n" +
+          "At 5 tokens per second, text appears at roughly the speed of careful reading. " +
+          "At 15 to 25 tokens per second, generation outpaces most readers and feels conversational. " +
+          "Once speed climbs past 80 tokens per second, whole paragraphs materialize faster than your eyes can scan line by line.\n\n" +
+          "Notice that Time to First Token (TTFT) also shapes perceived responsiveness. " +
+          "A fast decoder with a long prompt prefill wait feels very different from a moderate decoder that starts streaming almost immediately.",
+
+        code:
+          "async function* streamTokens(tokens, tokensPerSecond, ttftMs = 0) {\n" +
+          "  if (ttftMs > 0) {\n" +
+          "    await new Promise((resolve) => setTimeout(resolve, ttftMs));\n" +
+          "  }\n\n" +
+          "  const intervalMs = 1000 / Math.max(1, tokensPerSecond);\n" +
+          "  let nextTick = performance.now();\n\n" +
+          "  for (const token of tokens) {\n" +
+          "    const wait = nextTick - performance.now();\n" +
+          "    if (wait > 0) {\n" +
+          "      await new Promise((resolve) => setTimeout(resolve, wait));\n" +
+          "    }\n" +
+          "    yield token;\n" +
+          "    nextTick += intervalMs;\n" +
+          "  }\n" +
+          "}",
+
+        json:
+          "{\n" +
+          "  \"simulation\": {\n" +
+          "    \"mode\": \"client_clock\",\n" +
+          "    \"metrics\": [\n" +
+          "      \"tokens_per_second\",\n" +
+          "      \"time_to_first_token_ms\",\n" +
+          "      \"jitter_ratio\"\n" +
+          "    ],\n" +
+          "    \"tokenizer\": {\n" +
+          "      \"type\": \"subword_approximation\",\n" +
+          "      \"avg_chars_per_token\": 4.0\n" +
+          "    },\n" +
+          "    \"notes\": \"Use Compare A/B to judge perceived latency side by side.\"\n" +
+          "  }\n" +
+          "}"
+      };
+
+      const MIN_LOG = Math.log10(1);
+      const MAX_LOG = Math.log10(1000);
+
+      function sliderToSpeed(sliderVal) {
+        const ratio = Number(sliderVal) / 1000;
+        const speed = Math.pow(10, MIN_LOG + ratio * (MAX_LOG - MIN_LOG));
+        return Math.max(1, Math.min(1000, Math.round(speed)));
+      }
+
+      function speedToSlider(speed) {
+        const clamped = Math.max(1, Math.min(1000, Number(speed) || 1));
+        const ratio = (Math.log10(clamped) - MIN_LOG) / (MAX_LOG - MIN_LOG);
+        return Math.round(ratio * 1000);
+      }
+
+      function safeStorageGet(key) {
+        try {
+          return window.localStorage.getItem(key);
+        } catch (err) {
+          return null;
+        }
+      }
+
+      function safeStorageSet(key, value) {
+        try {
+          window.localStorage.setItem(key, value);
+        } catch (err) {
+          /* Ignore storage restrictions under strict privacy or file:// origins */
+        }
+      }
+
+      function approxTokenize(text) {
+        const rawParts = text.match(/\n|[^\S\n]+|[A-Za-z0-9]+|[^\sA-Za-z0-9]/g);
+        if (!rawParts) return [];
+        const tokens = [];
+        let pendingSpace = '';
+
+        for (let i = 0; i < rawParts.length; i++) {
+          const part = rawParts[i];
+          if (part === '\n') {
+            if (pendingSpace) {
+              tokens.push(pendingSpace);
+              pendingSpace = '';
+            }
+            tokens.push('\n');
+            continue;
+          }
+          if (/^[^\S\n]+$/.test(part)) {
+            if (part.length === 1) {
+              pendingSpace += part;
+            } else {
+              if (pendingSpace) tokens.push(pendingSpace);
+              pendingSpace = '';
+              tokens.push(part);
+            }
+            continue;
+          }
+
+          const combined = pendingSpace + part;
+          pendingSpace = '';
+
+          if (/^[A-Za-z0-9]+$/.test(part) && part.length > 6) {
+            const firstChunkLen = Math.ceil(part.length / Math.ceil(part.length / 4));
+            let offset = 0;
+            let first = true;
+            while (offset < part.length) {
+              const slice = part.slice(offset, offset + (first ? firstChunkLen : 4));
+              tokens.push(first ? (combined.slice(0, combined.length - part.length) + slice) : slice);
+              offset += slice.length;
+              first = false;
+            }
+          } else {
+            tokens.push(combined);
+          }
+        }
+
+        if (pendingSpace) tokens.push(pendingSpace);
+        return tokens;
+      }
+
+      function countWords(text) {
+        const matches = text.trim().match(/\S+/g);
+        return matches ? matches.length : 0;
+      }
+
+      const els = {
+        html: document.documentElement,
+        themeToggle: document.getElementById('themeToggle'),
+        globalStatus: document.getElementById('globalStatus'),
+        globalStatusText: document.getElementById('globalStatusText'),
+
+        speedReadoutA: document.getElementById('speedReadoutA'),
+        speedNumberA: document.getElementById('speedNumberA'),
+        speedSliderA: document.getElementById('speedSliderA'),
+        ttftInputA: document.getElementById('ttftInputA'),
+        jitterInput: document.getElementById('jitterInput'),
+        presetBtns: Array.from(document.querySelectorAll('.preset-btn')),
+
+        sampleSelect: document.getElementById('sampleSelect'),
+        sampleTokenInfo: document.getElementById('sampleTokenInfo'),
+        customTextWrap: document.getElementById('customTextWrap'),
+        customText: document.getElementById('customText'),
+
+        showTokensToggle: document.getElementById('showTokensToggle'),
+        compareToggle: document.getElementById('compareToggle'),
+        channelBControls: document.getElementById('channelBControls'),
+        speedNumberB: document.getElementById('speedNumberB'),
+        speedSliderB: document.getElementById('speedSliderB'),
+        ttftInputB: document.getElementById('ttftInputB'),
+        speedRatioLabel: document.getElementById('speedRatioLabel'),
+
+        startBtn: document.getElementById('startBtn'),
+        pauseBtn: document.getElementById('pauseBtn'),
+        resetBtn: document.getElementById('resetBtn'),
+        copyLinkBtn: document.getElementById('copyLinkBtn'),
+
+        paceVerdict: document.getElementById('paceVerdict'),
+        gaugeMarkerA: document.getElementById('gaugeMarkerA'),
+        gaugeMarkerB: document.getElementById('gaugeMarkerB'),
+
+        errorBanner: document.getElementById('errorBanner'),
+        errorText: document.getElementById('errorText'),
+        recoverBtn: document.getElementById('recoverBtn'),
+        deltaBar: document.getElementById('deltaBar'),
+
+        streamGrid: document.getElementById('streamGrid'),
+        paneA: document.getElementById('paneA'),
+        paneB: document.getElementById('paneB'),
+        titleA: document.getElementById('titleA'),
+        titleB: document.getElementById('titleB'),
+        stateLabelA: document.getElementById('stateLabelA'),
+        stateLabelB: document.getElementById('stateLabelB'),
+        rateA: document.getElementById('rateA'),
+        rateB: document.getElementById('rateB'),
+        countA: document.getElementById('countA'),
+        countB: document.getElementById('countB'),
+        timeA: document.getElementById('timeA'),
+        timeB: document.getElementById('timeB'),
+        wpmA: document.getElementById('wpmA'),
+        wpmB: document.getElementById('wpmB'),
+        progressA: document.getElementById('progressA'),
+        progressB: document.getElementById('progressB'),
+        viewportA: document.getElementById('viewportA'),
+        viewportB: document.getElementById('viewportB')
+      };
+
+      const state = {
+        runState: 'idle',
+        rafId: null,
+        copyTimer: null,
+        tokens: [],
+        wordsPerToken: 0.75,
+        compare: false,
+        channels: {
+          A: createChannelState('A'),
+          B: createChannelState('B')
+        }
+      };
+
+      function createChannelState(id) {
+        return {
+          id: id,
+          status: 'idle',
+          speed: id === 'A' ? 35 : 100,
+          ttft: id === 'A' ? 400 : 200,
+          index: 0,
+          runStartAt: 0,
+          prefillEndAt: 0,
+          streamStartAt: 0,
+          nextTokenAt: 0,
+          finishedAt: 0,
+          pausedFrom: 'streaming',
+          pausedPrefillLeft: 0,
+          pausedElapsed: 0,
+          pausedStreamElapsed: 0,
+          pausedNextOffset: 0,
+          recentStamps: [],
+          outputNode: null,
+          cursorNode: null,
+          prefillFillNode: null,
+          prefillTextNode: null
+        };
+      }
+
+      function initTheme() {
+        const saved = safeStorageGet('tokenpace-theme');
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        applyTheme(saved || (prefersDark ? 'dark' : 'light'));
+      }
+
+      function applyTheme(theme) {
+        els.html.setAttribute('data-theme', theme);
+        els.themeToggle.textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
+        safeStorageSet('tokenpace-theme', theme);
+      }
+
+      els.themeToggle.addEventListener('click', function () {
+        const next = els.html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(next);
+      });
+
+      function applyQueryParams() {
+        const params = new URLSearchParams(window.location.search);
+        const clampInt = function (val, min, max, fallback) {
+          const n = Number(val);
+          if (!Number.isFinite(n)) return fallback;
+          return Math.max(min, Math.min(max, Math.round(n)));
+        };
+
+        if (params.has('speed')) {
+          const sA = clampInt(params.get('speed'), 1, 1000, 35);
+          els.speedNumberA.value = sA;
+          els.speedSliderA.value = speedToSlider(sA);
+        }
+        if (params.has('ttft')) {
+          els.ttftInputA.value = clampInt(params.get('ttft'), 0, 15000, 400);
+        }
+        if (params.has('jitter')) {
+          els.jitterInput.value = clampInt(params.get('jitter'), 0, 60, 15);
+        }
+        if (params.has('speedB')) {
+          const sB = clampInt(params.get('speedB'), 1, 1000, 100);
+          els.speedNumberB.value = sB;
+          els.speedSliderB.value = speedToSlider(sB);
+        }
+        if (params.has('ttftB')) {
+          els.ttftInputB.value = clampInt(params.get('ttftB'), 0, 15000, 200);
+        }
+        if (params.get('compare') === '1') {
+          els.compareToggle.checked = true;
+          state.compare = true;
+          els.channelBControls.classList.remove('hidden');
+          els.paneB.classList.remove('hidden');
+          els.gaugeMarkerB.classList.remove('hidden');
+          els.streamGrid.classList.add('compare-active');
+        }
+        if (params.get('tokens') === '1') {
+          els.showTokensToggle.checked = true;
+          els.streamGrid.classList.add('show-tokens');
+        }
+        const sampleParam = params.get('sample');
+        if (sampleParam && (sampleParam === 'prose' || sampleParam === 'code' || sampleParam === 'json')) {
+          els.sampleSelect.value = sampleParam;
+        }
+      }
+
+      function buildShareUrl() {
+        const params = new URLSearchParams();
+        params.set('speed', String(els.speedNumberA.value));
+        params.set('ttft', String(els.ttftInputA.value));
+        params.set('jitter', String(els.jitterInput.value));
+        if (els.sampleSelect.value !== 'custom') {
+          params.set('sample', els.sampleSelect.value);
+        }
+        if (els.showTokensToggle.checked) {
+          params.set('tokens', '1');
+        }
+        if (state.compare) {
+          params.set('compare', '1');
+          params.set('speedB', String(els.speedNumberB.value));
+          params.set('ttftB', String(els.ttftInputB.value));
+        }
+        const base = window.location.origin === 'null'
+          ? window.location.pathname
+          : window.location.origin + window.location.pathname;
+        return base + '?' + params.toString();
+      }
+
+      function getActiveSampleText() {
+        const key = els.sampleSelect.value;
+        if (key === 'custom') return els.customText.value;
+        return SAMPLES[key] || SAMPLES.prose;
+      }
+
+      function refreshSampleMeta() {
+        const text = getActiveSampleText();
+        const toks = approxTokenize(text);
+        const words = countWords(text);
+        state.tokens = toks;
+        state.wordsPerToken = toks.length > 0 ? words / toks.length : 0.75;
+        els.sampleTokenInfo.textContent = toks.length + ' tokens (' + words + ' words)';
+
+        const isCode = els.sampleSelect.value === 'code' || els.sampleSelect.value === 'json';
+        els.viewportA.classList.toggle('is-code', isCode);
+        els.viewportB.classList.toggle('is-code', isCode);
+
+        if (state.runState === 'idle') {
+          renderEmptyState('A');
+          renderEmptyState('B');
+          els.countA.textContent = '0 / ' + toks.length;
+          els.countB.textContent = '0 / ' + toks.length;
+        }
+      }
+
+      function setGlobalStatus(mode, label) {
+        els.globalStatus.setAttribute('data-state', mode);
+        els.globalStatusText.textContent = label;
+      }
+
+      function showError(message) {
+        els.errorText.textContent = message;
+        els.errorBanner.classList.remove('hidden');
+        state.runState = 'error';
+        setGlobalStatus('error', 'INPUT ERROR');
+      }
+
+      function clearError() {
+        els.errorBanner.classList.add('hidden');
+        els.errorText.textContent = '';
+        if (state.runState === 'error') {
+          state.runState = 'idle';
+          setGlobalStatus('idle', 'IDLE');
+        }
+      }
+
+      function validateInputs() {
+        const speedA = Number(els.speedNumberA.value);
+        const ttftA = Number(els.ttftInputA.value);
+        const jitter = Number(els.jitterInput.value);
+
+        if (!Number.isFinite(speedA) || speedA < 1 || speedA > 1000) {
+          showError('Channel A speed must be a number between 1 and 1000 tok/s.');
+          return false;
+        }
+        if (!Number.isFinite(ttftA) || ttftA < 0 || ttftA > 15000) {
+          showError('Channel A TTFT must be between 0 and 15000 ms.');
+          return false;
+        }
+        if (!Number.isFinite(jitter) || jitter < 0 || jitter > 60) {
+          showError('Jitter must be between 0 and 60 percent.');
+          return false;
+        }
+
+        if (state.compare) {
+          const speedB = Number(els.speedNumberB.value);
+          const ttftB = Number(els.ttftInputB.value);
+          if (!Number.isFinite(speedB) || speedB < 1 || speedB > 1000) {
+            showError('Channel B speed must be a number between 1 and 1000 tok/s.');
+            return false;
+          }
+          if (!Number.isFinite(ttftB) || ttftB < 0 || ttftB > 15000) {
+            showError('Channel B TTFT must be between 0 and 15000 ms.');
+            return false;
+          }
+        }
+
+        const text = getActiveSampleText();
+        if (!text || text.trim().length === 0) {
+          showError('Output text is empty. Enter custom text or choose a built-in sample.');
+          return false;
+        }
+
+        clearError();
+        return true;
+      }
+
+      function syncGaugeAndHeaders() {
+        const speedA = Math.max(1, Math.min(1000, Number(els.speedNumberA.value) || 1));
+        const speedB = Math.max(1, Math.min(1000, Number(els.speedNumberB.value) || 1));
+        const ttftA = Math.max(0, Number(els.ttftInputA.value) || 0);
+        const ttftB = Math.max(0, Number(els.ttftInputB.value) || 0);
+
+        state.channels.A.speed = speedA;
+        state.channels.A.ttft = ttftA;
+        state.channels.B.speed = speedB;
+        state.channels.B.ttft = ttftB;
+
+        els.speedReadoutA.textContent = String(speedA);
+        els.titleA.textContent = 'CHANNEL A | ' + speedA + ' tok/s | TTFT ' + ttftA + ' ms';
+        els.titleB.textContent = 'CHANNEL B | ' + speedB + ' tok/s | TTFT ' + ttftB + ' ms';
+
+        const pctA = (speedToSlider(speedA) / 1000) * 100;
+        const pctB = (speedToSlider(speedB) / 1000) * 100;
+        els.gaugeMarkerA.style.left = pctA.toFixed(1) + '%';
+        els.gaugeMarkerB.style.left = pctB.toFixed(1) + '%';
+
+        const ratioReading = speedA / 5;
+        if (speedA < 4) {
+          els.paceVerdict.textContent = ratioReading.toFixed(1) + 'x reading (slower than reading)';
+        } else if (speedA <= 7) {
+          els.paceVerdict.textContent = 'Matches average silent reading';
+        } else {
+          els.paceVerdict.textContent = ratioReading.toFixed(1) + 'x average reading pace';
+        }
+
+        const ratioBA = speedB / speedA;
+        els.speedRatioLabel.textContent = ratioBA.toFixed(2) + 'x Channel A';
+
+        els.presetBtns.forEach(function (btn) {
+          const isMatch = Number(btn.getAttribute('data-speed')) === speedA;
+          btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+        });
+
+        if (state.runState === 'running') {
+          const now = performance.now();
+          ['A', 'B'].forEach(function (id) {
+            const ch = state.channels[id];
+            if (ch.status === 'streaming') {
+              const maxWait = 1000 / ch.speed;
+              if (ch.nextTokenAt > now + maxWait) {
+                ch.nextTokenAt = now + maxWait;
+              }
+            }
+          });
+        }
+      }
+
+      function renderEmptyState(id) {
+        const vp = id === 'A' ? els.viewportA : els.viewportB;
+        const ch = state.channels[id];
+        vp.innerHTML = '';
+        const box = document.createElement('div');
+        box.className = 'empty-state';
+        box.textContent =
+          'Channel ' + id + ' ready (' + ch.speed + ' tok/s, TTFT ' + ch.ttft + ' ms). ' +
+          'Press Start Stream or Space to begin.';
+        vp.appendChild(box);
+      }
+
+      function setupChannelForRun(id, now) {
+        const ch = state.channels[id];
+        const vp = id === 'A' ? els.viewportA : els.viewportB;
+        const prog = id === 'A' ? els.progressA : els.progressB;
+        const rateEl = id === 'A' ? els.rateA : els.rateB;
+        const countEl = id === 'A' ? els.countA : els.countB;
+        const timeEl = id === 'A' ? els.timeA : els.timeB;
+        const wpmEl = id === 'A' ? els.wpmA : els.wpmB;
+        const stateEl = id === 'A' ? els.stateLabelA : els.stateLabelB;
+
+        ch.index = 0;
+        ch.runStartAt = now;
+        ch.finishedAt = 0;
+        ch.recentStamps = [];
+        ch.outputNode = null;
+        ch.cursorNode = null;
+        ch.prefillFillNode = null;
+        ch.prefillTextNode = null;
+
+        prog.style.width = '0%';
+        rateEl.textContent = '0.0 tok/s';
+        countEl.textContent = '0 / ' + state.tokens.length;
+        timeEl.textContent = '0.00 s';
+        wpmEl.textContent = '0 wpm';
+
+        vp.innerHTML = '';
+
+        if (ch.ttft > 0) {
+          ch.status = 'prefill';
+          ch.prefillEndAt = now + ch.ttft;
+          stateEl.textContent = 'PREFILL';
+
+          const prefillBox = document.createElement('div');
+          prefillBox.className = 'prefill-state';
+
+          const textLine = document.createElement('div');
+          textLine.textContent = 'Waiting for first token (TTFT): 0 / ' + ch.ttft + ' ms';
+
+          const bar = document.createElement('div');
+          bar.className = 'prefill-bar';
+          const fill = document.createElement('div');
+          fill.className = 'prefill-bar-fill';
+          bar.appendChild(fill);
+
+          prefillBox.appendChild(textLine);
+          prefillBox.appendChild(bar);
+          vp.appendChild(prefillBox);
+
+          ch.prefillTextNode = textLine;
+          ch.prefillFillNode = fill;
+        } else {
+          beginChannelStreaming(ch, now);
+        }
+      }
+
+      function beginChannelStreaming(ch, now) {
+        const vp = ch.id === 'A' ? els.viewportA : els.viewportB;
+        const stateEl = ch.id === 'A' ? els.stateLabelA : els.stateLabelB;
+
+        ch.status = 'streaming';
+        ch.streamStartAt = now;
+        ch.nextTokenAt = now;
+        stateEl.textContent = 'STREAMING';
+
+        vp.innerHTML = '';
+        const out = document.createElement('span');
+        out.className = 'stream-output';
+        const cursor = document.createElement('span');
+        cursor.className = 'cursor';
+        cursor.setAttribute('aria-hidden', 'true');
+
+        vp.appendChild(out);
+        vp.appendChild(cursor);
+        ch.outputNode = out;
+        ch.cursorNode = cursor;
+      }
+
+      function nextIntervalMs(speed) {
+        const base = 1000 / speed;
+        const jitterRatio = (Number(els.jitterInput.value) || 0) / 100;
+        if (jitterRatio <= 0) return base;
+        const factor = 1 + (Math.random() * 2 - 1) * jitterRatio;
+        return Math.max(base * 0.15, base * factor);
+      }
+
+      function tickChannel(ch, now) {
+        const vp = ch.id === 'A' ? els.viewportA : els.viewportB;
+        const prog = ch.id === 'A' ? els.progressA : els.progressB;
+        const rateEl = ch.id === 'A' ? els.rateA : els.rateB;
+        const countEl = ch.id === 'A' ? els.countA : els.countB;
+        const timeEl = ch.id === 'A' ? els.timeA : els.timeB;
+        const wpmEl = ch.id === 'A' ? els.wpmA : els.wpmB;
+        const stateEl = ch.id === 'A' ? els.stateLabelA : els.stateLabelB;
+
+        if (ch.status === 'prefill') {
+          const waited = Math.min(ch.ttft, now - ch.runStartAt);
+          const pct = ch.ttft > 0 ? (waited / ch.ttft) * 100 : 100;
+          if (ch.prefillFillNode) ch.prefillFillNode.style.width = pct.toFixed(1) + '%';
+          if (ch.prefillTextNode) {
+            ch.prefillTextNode.textContent =
+              'Waiting for first token (TTFT): ' + Math.round(waited) + ' / ' + ch.ttft + ' ms';
+          }
+          timeEl.textContent = ((now - ch.runStartAt) / 1000).toFixed(2) + ' s';
+
+          if (now >= ch.prefillEndAt) {
+            beginChannelStreaming(ch, now);
+          } else {
+            return;
+          }
+        }
+
+        if (ch.status !== 'streaming') return;
+
+        const wasNearBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight < 40;
+        const frag = document.createDocumentFragment();
+        let emittedThisFrame = 0;
+
+        while (ch.index < state.tokens.length && now >= ch.nextTokenAt) {
+          const span = document.createElement('span');
+          span.className = 'tok ' + (ch.index % 2 === 0 ? 'tok-a' : 'tok-b');
+          span.textContent = state.tokens[ch.index];
+          frag.appendChild(span);
+
+          ch.recentStamps.push(now);
+          ch.index += 1;
+          emittedThisFrame += 1;
+          ch.nextTokenAt += nextIntervalMs(ch.speed);
+        }
+
+        if (emittedThisFrame > 0 && ch.outputNode) {
+          ch.outputNode.appendChild(frag);
+          if (wasNearBottom) {
+            vp.scrollTop = vp.scrollHeight;
+          }
+        }
+
+        const windowStart = now - 1000;
+        while (ch.recentStamps.length > 0 && ch.recentStamps[0] < windowStart) {
+          ch.recentStamps.shift();
+        }
+
+        const total = state.tokens.length;
+        const streamSec = Math.max(0.05, (now - ch.streamStartAt) / 1000);
+        const liveRate = streamSec < 1.0
+          ? ch.index / streamSec
+          : ch.recentStamps.length;
+        const elapsedSec = (now - ch.runStartAt) / 1000;
+
+        countEl.textContent = ch.index + ' / ' + total;
+        timeEl.textContent = elapsedSec.toFixed(2) + ' s';
+        prog.style.width = (total > 0 ? (ch.index / total) * 100 : 100).toFixed(1) + '%';
+
+        if (ch.index >= total) {
+          ch.status = 'complete';
+          ch.finishedAt = now;
+          if (ch.cursorNode) ch.cursorNode.remove();
+          stateEl.textContent = 'COMPLETE';
+          const avgRate = ch.index / Math.max(0.001, (now - ch.streamStartAt) / 1000);
+          rateEl.textContent = avgRate.toFixed(1) + ' tok/s';
+          wpmEl.textContent = Math.round(avgRate * state.wordsPerToken * 60) + ' wpm';
+        } else {
+          rateEl.textContent = liveRate.toFixed(1) + ' tok/s';
+          wpmEl.textContent = Math.round(liveRate * state.wordsPerToken * 60) + ' wpm';
+        }
+      }
+
+      function frameLoop(now) {
+        const activeIds = state.compare ? ['A', 'B'] : ['A'];
+        let anyActive = false;
+        let anyPrefill = false;
+
+        activeIds.forEach(function (id) {
+          const ch = state.channels[id];
+          if (ch.status === 'prefill' || ch.status === 'streaming') {
+            tickChannel(ch, now);
+          }
+          if (ch.status === 'prefill') {
+            anyActive = true;
+            anyPrefill = true;
+          } else if (ch.status === 'streaming') {
+            anyActive = true;
+          }
+        });
+
+        if (anyActive) {
+          setGlobalStatus(anyPrefill ? 'prefill' : 'streaming', anyPrefill ? 'PREFILL' : 'STREAMING');
+          state.rafId = requestAnimationFrame(frameLoop);
+        } else {
+          state.runState = 'complete';
+          state.rafId = null;
+          setGlobalStatus('complete', 'COMPLETE');
+          els.startBtn.textContent = 'Run Again';
+          els.pauseBtn.disabled = true;
+          els.pauseBtn.textContent = 'Pause';
+          updateCompareDelta();
+        }
+      }
+
+      function updateCompareDelta() {
+        if (!state.compare) {
+          els.deltaBar.classList.add('hidden');
+          return;
+        }
+        const chA = state.channels.A;
+        const chB = state.channels.B;
+        if (chA.status === 'complete' && chB.status === 'complete') {
+          const durA = (chA.finishedAt - chA.runStartAt) / 1000;
+          const durB = (chB.finishedAt - chB.runStartAt) / 1000;
+          const diff = Math.abs(durA - durB);
+          let summary = 'Both channels finished at the same time (' + durA.toFixed(2) + ' s).';
+          if (durA < durB - 0.01) {
+            summary = 'Channel A finished ' + diff.toFixed(2) + ' s ahead of Channel B (' + durA.toFixed(2) + ' s vs ' + durB.toFixed(2) + ' s).';
+          } else if (durB < durA - 0.01) {
+            summary = 'Channel B finished ' + diff.toFixed(2) + ' s ahead of Channel A (' + durB.toFixed(2) + ' s vs ' + durA.toFixed(2) + ' s).';
+          }
+          els.deltaBar.textContent = summary;
+          els.deltaBar.classList.remove('hidden');
+        }
+      }
+
+      function startSimulation() {
+        if (!validateInputs()) return;
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+
+        refreshSampleMeta();
+        syncGaugeAndHeaders();
+        els.deltaBar.classList.add('hidden');
+
+        const now = performance.now();
+        setupChannelForRun('A', now);
+        if (state.compare) {
+          setupChannelForRun('B', now);
+        }
+
+        state.runState = 'running';
+        els.startBtn.textContent = 'Restart Stream';
+        els.pauseBtn.disabled = false;
+        els.pauseBtn.textContent = 'Pause';
+
+        state.rafId = requestAnimationFrame(frameLoop);
+      }
+
+      function togglePause() {
+        if (state.runState === 'running') {
+          if (state.rafId) cancelAnimationFrame(state.rafId);
+          state.rafId = null;
+          const now = performance.now();
+          ['A', 'B'].forEach(function (id) {
+            const ch = state.channels[id];
+            if (ch.status === 'prefill') {
+              ch.pausedPrefillLeft = Math.max(0, ch.prefillEndAt - now);
+              ch.pausedElapsed = now - ch.runStartAt;
+              ch.pausedFrom = 'prefill';
+              ch.status = 'paused';
+              (id === 'A' ? els.stateLabelA : els.stateLabelB).textContent = 'PAUSED';
+            } else if (ch.status === 'streaming') {
+              ch.pausedElapsed = now - ch.runStartAt;
+              ch.pausedStreamElapsed = now - ch.streamStartAt;
+              ch.pausedNextOffset = Math.max(0, ch.nextTokenAt - now);
+              ch.pausedFrom = 'streaming';
+              ch.status = 'paused';
+              (id === 'A' ? els.stateLabelA : els.stateLabelB).textContent = 'PAUSED';
+            }
+          });
+          state.runState = 'paused';
+          els.pauseBtn.textContent = 'Resume';
+          setGlobalStatus('idle', 'PAUSED');
+        } else if (state.runState === 'paused') {
+          const now = performance.now();
+          ['A', 'B'].forEach(function (id) {
+            const ch = state.channels[id];
+            if (ch.status === 'paused') {
+              ch.runStartAt = now - ch.pausedElapsed;
+              if (ch.pausedFrom === 'prefill') {
+                ch.prefillEndAt = now + ch.pausedPrefillLeft;
+                ch.status = 'prefill';
+                (id === 'A' ? els.stateLabelA : els.stateLabelB).textContent = 'PREFILL';
+              } else {
+                ch.streamStartAt = now - ch.pausedStreamElapsed;
+                ch.nextTokenAt = now + ch.pausedNextOffset;
+                ch.recentStamps = [];
+                ch.status = 'streaming';
+                (id === 'A' ? els.stateLabelA : els.stateLabelB).textContent = 'STREAMING';
+              }
+            }
+          });
+          state.runState = 'running';
+          els.pauseBtn.textContent = 'Pause';
+          state.rafId = requestAnimationFrame(frameLoop);
+        }
+      }
+
+      function resetSimulation() {
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+        state.runState = 'idle';
+        clearError();
+        els.deltaBar.classList.add('hidden');
+        setGlobalStatus('idle', 'IDLE');
+
+        els.startBtn.textContent = 'Start Stream';
+        els.pauseBtn.disabled = true;
+        els.pauseBtn.textContent = 'Pause';
+
+        ['A', 'B'].forEach(function (id) {
+          const ch = state.channels[id];
+          ch.status = 'idle';
+          ch.index = 0;
+          (id === 'A' ? els.stateLabelA : els.stateLabelB).textContent = 'IDLE';
+          (id === 'A' ? els.rateA : els.rateB).textContent = '0.0 tok/s';
+          (id === 'A' ? els.countA : els.countB).textContent = '0 / ' + state.tokens.length;
+          (id === 'A' ? els.timeA : els.timeB).textContent = '0.00 s';
+          (id === 'A' ? els.wpmA : els.wpmB).textContent = '0 wpm';
+          (id === 'A' ? els.progressA : els.progressB).style.width = '0%';
+          renderEmptyState(id);
+        });
+      }
+
+      els.speedSliderA.addEventListener('input', function () {
+        els.speedNumberA.value = sliderToSpeed(els.speedSliderA.value);
+        clearError();
+        syncGaugeAndHeaders();
+      });
+
+      els.speedNumberA.addEventListener('input', function () {
+        const val = Number(els.speedNumberA.value);
+        if (Number.isFinite(val) && val >= 1 && val <= 1000) {
+          els.speedSliderA.value = speedToSlider(val);
+          clearError();
+          syncGaugeAndHeaders();
+        }
+      });
+
+      els.speedSliderB.addEventListener('input', function () {
+        els.speedNumberB.value = sliderToSpeed(els.speedSliderB.value);
+        clearError();
+        syncGaugeAndHeaders();
+      });
+
+      els.speedNumberB.addEventListener('input', function () {
+        const val = Number(els.speedNumberB.value);
+        if (Number.isFinite(val) && val >= 1 && val <= 1000) {
+          els.speedSliderB.value = speedToSlider(val);
+          clearError();
+          syncGaugeAndHeaders();
+        }
+      });
+
+      els.ttftInputA.addEventListener('input', syncGaugeAndHeaders);
+      els.ttftInputB.addEventListener('input', syncGaugeAndHeaders);
+
+      els.presetBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const speed = Number(btn.getAttribute('data-speed'));
+          els.speedNumberA.value = speed;
+          els.speedSliderA.value = speedToSlider(speed);
+          clearError();
+          syncGaugeAndHeaders();
+        });
+      });
+
+      els.sampleSelect.addEventListener('change', function () {
+        const isCustom = els.sampleSelect.value === 'custom';
+        els.customTextWrap.classList.toggle('hidden', !isCustom);
+        if (state.runState !== 'idle') {
+          resetSimulation();
+        }
+        refreshSampleMeta();
+      });
+
+      els.customText.addEventListener('input', function () {
+        clearError();
+        refreshSampleMeta();
+      });
+
+      els.showTokensToggle.addEventListener('change', function () {
+        els.streamGrid.classList.toggle('show-tokens', els.showTokensToggle.checked);
+      });
+
+      els.compareToggle.addEventListener('change', function () {
+        state.compare = els.compareToggle.checked;
+        els.channelBControls.classList.toggle('hidden', !state.compare);
+        els.paneB.classList.toggle('hidden', !state.compare);
+        els.gaugeMarkerB.classList.toggle('hidden', !state.compare);
+        els.streamGrid.classList.toggle('compare-active', state.compare);
+        resetSimulation();
+        syncGaugeAndHeaders();
+      });
+
+      els.startBtn.addEventListener('click', startSimulation);
+      els.pauseBtn.addEventListener('click', togglePause);
+      els.resetBtn.addEventListener('click', resetSimulation);
+
+      els.copyLinkBtn.addEventListener('click', function () {
+        const url = buildShareUrl();
+        const flashLabel = function (text) {
+          els.copyLinkBtn.textContent = text;
+          if (state.copyTimer) clearTimeout(state.copyTimer);
+          state.copyTimer = setTimeout(function () {
+            els.copyLinkBtn.textContent = 'Copy Config URL';
+          }, 2000);
+        };
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(function () {
+            flashLabel('URL Copied');
+          }).catch(function () {
+            window.prompt('Copy configuration URL:', url);
+          });
+        } else {
+          window.prompt('Copy configuration URL:', url);
+        }
+      });
+
+      els.recoverBtn.addEventListener('click', function () {
+        els.speedNumberA.value = 35;
+        els.speedSliderA.value = speedToSlider(35);
+        els.ttftInputA.value = 400;
+        els.jitterInput.value = 15;
+        els.speedNumberB.value = 100;
+        els.speedSliderB.value = speedToSlider(100);
+        els.ttftInputB.value = 200;
+        if (els.sampleSelect.value === 'custom' && els.customText.value.trim().length === 0) {
+          els.sampleSelect.value = 'prose';
+          els.customTextWrap.classList.add('hidden');
+        }
+        clearError();
+        syncGaugeAndHeaders();
+        refreshSampleMeta();
+        resetSimulation();
+      });
+
+      document.addEventListener('keydown', function (event) {
+        const tag = document.activeElement ? document.activeElement.tagName : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+        if (event.code === 'Space') {
+          event.preventDefault();
+          if (state.runState === 'running' || state.runState === 'paused') {
+            togglePause();
+          } else {
+            startSimulation();
+          }
+        } else if (event.key === 'r' || event.key === 'R') {
+          event.preventDefault();
+          resetSimulation();
+        }
+      });
+
+      initTheme();
+      els.speedSliderA.value = speedToSlider(35);
+      els.speedSliderB.value = speedToSlider(100);
+      applyQueryParams();
+      syncGaugeAndHeaders();
+      refreshSampleMeta();
+      resetSimulation();
+    })();
+  </script>
+</body>
+</html>
